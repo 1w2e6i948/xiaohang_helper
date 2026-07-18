@@ -4,18 +4,10 @@ from pathlib import Path
 # 修复模块导入路径
 sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
 
-import requests
 import streamlit as st
 import time
 from src.prompts import load_school_info, get_system_prompt
-
-# ========== 配置项 ==========
-API_URL = "https://api.siliconflow.cn/v1/chat/completions"
-API_KEY = "sk-dsvzpddcozbnyluxvwhqhkxitsfckofvmidhokyrkvrgfppr"  # 替换为你的API Key
-HEADERS = {
-    "Authorization": f"Bearer {API_KEY}",
-    "Content-Type": "application/json",
-}
+from src.api import call_ai_api
 
 # ========== 初始化状态 ==========
 if "history" not in st.session_state:
@@ -58,60 +50,46 @@ with tab3:
                 st.session_state["question"] = q
                 st.rerun()
 
-# ========== 问题输入框 ==========
+# 问题输入框
 question = st.text_input("有啥想问的?", key="question")
 
-# ========== AI问答核心逻辑 ==========
+# ========== AI 问答核心逻辑 ==========
 if question and question.strip():
+    # 数据文件缺失检测
     data_dir = Path(__file__).parent.parent / "data"
     files = list(data_dir.glob("*.md"))
     if not files:
         st.warning("数据文件缺失，请补齐 data/ 目录下的 md 文件")
     else:
-        data = {
-            "model": "Qwen/Qwen2.5-7B-Instruct",
-            "temperature": 0.3,  # 降低温度，减少随机性，提升稳定性
-            "messages": [
-                {"role": "system", "content": get_system_prompt(role, load_school_info())},
-                {"role": "user", "content": question},
-            ],
-        }
+        # 组装消息
+        system_prompt = get_system_prompt(role, load_school_info())
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": question},
+        ]
 
-        try:
-            start_time = time.time()
-            with st.spinner("小航正在思考..."):
-                response = requests.post(API_URL, headers=HEADERS, json=data, timeout=30)
-            end_time = time.time()
+        # 调用API + 加载提示
+        start_time = time.time()
+        with st.spinner("小航正在思考..."):
+            success, content = call_ai_api(messages)
+        end_time = time.time()
 
-            if response.status_code == 401:
-                st.error("API Key 失效，请联系老师重新获取")
-            elif response.status_code != 200:
-                st.error(f"API 异常，状态码：{response.status_code}")
-            else:
-                result = response.json()
-                answer = result["choices"][0]["message"]["content"]
+        if success:
+            # 显示回答 + 元信息
+            st.markdown(content)
+            st.caption(f"回答字数：{len(content)} 字 · 耗时：{end_time - start_time:.1f} 秒")
 
-                # 用markdown规范渲染回答
-                st.markdown(answer)
-                st.caption(f"回答字数：{len(answer)} 字 · 耗时：{end_time - start_time:.1f} 秒")
+            # 追加问答历史
+            st.session_state["history"].append({
+                "time": time.strftime("%H:%M:%S"),
+                "role": role,
+                "question": question,
+                "answer": content
+            })
+        else:
+            st.error(content)
 
-                # 追加问答历史
-                st.session_state["history"].append({
-                    "time": time.strftime("%H:%M:%S"),
-                    "role": role,
-                    "question": question,
-                    "answer": answer
-                })
-
-        except requests.exceptions.Timeout:
-            st.error("AI 响应超时，请稍后再试")
-        except requests.exceptions.ConnectionError:
-            st.error("网络连接失败，请检查网络")
-        except (KeyError, IndexError):
-            st.error("AI 返回格式异常，请重试")
-        except Exception as e:
-            st.error(f"发生错误：{e}")
-
+# 空输入提示
 elif question != "":
     st.info("请输入你的问题")
 
@@ -131,7 +109,7 @@ yellow_page = """| 部门 | 电话 |
 """
 st.markdown(yellow_page)
 
-# ========== 问答历史区 ==========
+# ========== 问答历史区 + 清空按钮 ==========
 st.divider()
 col_history, col_clear = st.columns([4, 1])
 with col_history:

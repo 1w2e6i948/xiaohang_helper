@@ -1,1 +1,30 @@
+# Python 缓存文件
 __pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# 环境变量与敏感文件
+.env
+*.env
+
+# 虚拟环境
+venv/
+env/
+.venv/
+
+# IDE 配置文件
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Streamlit 敏感配置
+.streamlit/secrets.toml
